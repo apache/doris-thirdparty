@@ -481,24 +481,34 @@ public class RepUtils {
         assert TestHookExecute.doHookIfSet(openSocketChannelHook, connectOpts);
 
         final SocketChannel channel = SocketChannel.open();
-        final boolean blocking = connectOpts.getBlocking();
-        channel.configureBlocking(blocking);
+        try {
+            final boolean blocking = connectOpts.getBlocking();
+            channel.configureBlocking(blocking);
 
-        final Socket socket = channel.socket();
-        if (connectOpts.getReceiveBufferSize() != 0) {
-            socket.setReceiveBufferSize(connectOpts.getReceiveBufferSize());
-        }
-        socket.setTcpNoDelay(connectOpts.getTcpNoDelay());
-        socket.setSoTimeout(connectOpts.getReadTimeout());
-        socket.setReuseAddress(connectOpts.getReuseAddr());
-        socket.bind(localAddr);
+            final Socket socket = channel.socket();
+            if (connectOpts.getReceiveBufferSize() != 0) {
+                socket.setReceiveBufferSize(connectOpts.getReceiveBufferSize());
+            }
+            socket.setTcpNoDelay(connectOpts.getTcpNoDelay());
+            socket.setSoTimeout(connectOpts.getReadTimeout());
+            socket.setReuseAddress(connectOpts.getReuseAddr());
+            socket.bind(localAddr);
 
-        if (blocking) {
-            socket.connect(addr, connectOpts.getOpenTimeout());
-        } else {
-            channel.connect(addr);
+            if (blocking) {
+                socket.connect(addr, connectOpts.getOpenTimeout());
+            } else {
+                channel.connect(addr);
+            }
+            return channel;
+        } catch (IOException | RuntimeException | Error e) {
+            /* Ownership transfers to the caller only on a successful return. */
+            try {
+                channel.close();
+            } catch (IOException closeException) {
+                e.addSuppressed(closeException);
+            }
+            throw e;
         }
-        return channel;
     }
 
     /**

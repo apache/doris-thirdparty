@@ -1296,10 +1296,12 @@ public class RepNode extends StoppableThread {
      *
      * @param helperSockets the helper nodes used by this node when contacting
      * the master.
+     * @param localSocket the local endpoint resolved before discovery retries
      */
-    private void checkLoopbackAddresses(Set<InetSocketAddress> helperSockets) {
+    private void checkLoopbackAddresses(Set<InetSocketAddress> helperSockets,
+                                        InetSocketAddress localSocket) {
 
-        final InetAddress myAddress = getSocket().getAddress();
+        final InetAddress myAddress = localSocket.getAddress();
         final boolean isLoopback = myAddress.isLoopbackAddress();
 
         for (InetSocketAddress socketAddress : helperSockets) {
@@ -1317,7 +1319,7 @@ public class RepNode extends StoppableThread {
             if (nodeAddressIsLoopback == isLoopback) {
                 continue;
             }
-            String message = getSocket() +
+            String message = localSocket +
                 " the address associated with this node, " +
                 (isLoopback? "is " : "is not ") +  "a loopback address." +
                 " It conflicts with an existing use, by a different node " +
@@ -1362,13 +1364,14 @@ public class RepNode extends StoppableThread {
     private void queryGroupForMembership()
         throws InterruptedException {
 
-        checkLoopbackAddresses(repImpl.getHelperSockets());
-
+        /* Keep local classification stable through transient DNS failures. */
+        final InetSocketAddress localSocket = getSocket();
         NameIdPair groupMasterNameId;
         while (true) {
             /* Resolve addresses again so retries can recover from DNS changes. */
             final Set<InetSocketAddress> helpers =
                 new HashSet<>(repImpl.getHelperSockets());
+            checkLoopbackAddresses(helpers, localSocket);
             helpers.addAll(group.getAllHelperSockets());
             if (helpers.isEmpty()) {
                 throw EnvironmentFailureException.unexpectedState
