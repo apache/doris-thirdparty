@@ -30,4 +30,5 @@ unittest tests[] = {{"analysis", testanalysis},
                     {"TestIndexReader2", testIndexReader2},
                     {"testBlockMaxScoreV3", testBlockMaxScoreV3},
                     {"testReadRange", testReadRange},
+                    {"SparseNorms", testSparseNorms},
                     {"LastTest", NULL}};

@@ -16,6 +16,8 @@
 #include "_TermInfosWriter.h"
 #include "BlockMaxBM25Similarity.h"
 
+#include <roaring/roaring.hh>
+
 CL_CLASS_DEF(analysis, Analyzer)
 CL_CLASS_DEF(analysis, Token)
 CL_CLASS_DEF(analysis, TokenStream)
@@ -84,13 +86,16 @@ public:
    * to a partial segment. */
     class BufferedNorms {
     public:
-        BufferedNorms();
+        explicit BufferedNorms(bool sparse = false);
         ~BufferedNorms() = default;
 
         void add(float_t norm);
         void add(int32_t norm);
         void reset();
         void fill(int32_t docID);
+        // The norm of every document before upto, by docID. A sparse buffer builds this
+        // view on first use and keeps it until reset().
+        const std::vector<uint8_t>& normsByDoc();
 
         void createBM25Similarity(float avgdl) {
             bm25_similarity_ = std::make_unique<lucene::index::BlockMaxBM25Similarity>(avgdl);
@@ -98,8 +103,14 @@ public:
 
         int32_t upto {};
         int64_t total_term_count_ = 0;
+        // Dense: one norm per document before upto. Sparse: the norms of the documents in
+        // docs_, in document order.
         std::vector<uint8_t> norms_buffer;
         std::unique_ptr<lucene::index::BlockMaxBM25Similarity> bm25_similarity_;
+        // Sparse buffers keep only the documents that hold the field (FlagBits::SPARSE_NORMS).
+        const bool sparse_;
+        roaring::Roaring docs_;
+        std::vector<uint8_t> norms_by_doc_;
     };
     template<typename T2>
     class BlockPool {
@@ -725,7 +736,10 @@ public:
     void writeSegment(std::vector<std::string> &flushedFiles);
 
     void recyclePostings(CL_NS(util)::ValueArray<Posting *> &postings, int32_t numPostings);
-    void writeNorms(const std::string &segmentName, int32_t totalNumDoc);
+    // Writes the dense norms to .nrm and the sparse ones to .nrs, adding each file it
+    // writes to flushedFiles.
+    void writeNorms(const std::string &segmentName, int32_t totalNumDoc,
+                    std::vector<std::string> &flushedFiles);
     int32_t compareText(const T *text1, const T *text2);
     void resetPostingsData() {
         // All ThreadStates should be idle when we are called

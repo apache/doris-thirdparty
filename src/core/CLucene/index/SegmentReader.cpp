@@ -5,6 +5,7 @@
 * the GNU Lesser General Public License, as specified in the COPYING file.
 ------------------------------------------------------------------------------*/
 #include <assert.h>
+#include <memory>
 
 #include "CLucene/_ApiHeader.h"
 #include "CLucene/search/Similarity.h"
@@ -18,6 +19,7 @@
 #include "_MultiSegmentReader.h"
 #include "_SegmentHeader.h"
 #include "_SegmentMerger.h"
+#include "_SparseNorms.h"
 #include "_TermInfosReader.h"
 
 CL_NS_USE(util)
@@ -702,7 +704,11 @@ void SegmentReader::norms(const TCHAR *field, uint8_t *bytes) {
             normStream = norm->in;
         }
         normStream->seek(norm->normSeek);
-        normStream->readBytes(bytes, maxDoc());
+        if (norm->sparse) {
+            SparseNorms::readNorms(normStream, maxDoc(), bytes);
+        } else {
+            normStream->readBytes(bytes, maxDoc());
+        }
     }
 }
 uint8_t* SegmentReader::norms(const TCHAR *field) const {
@@ -749,7 +755,11 @@ void SegmentReader::norms(const TCHAR *field, uint8_t* bytes) const {
             normStream = norm->in;
         }
         normStream->seek(norm->normSeek);
-        normStream->readBytes(bytes, maxDoc());
+        if (norm->sparse) {
+            SparseNorms::readNorms(normStream, maxDoc(), bytes);
+        } else {
+            normStream->readBytes(bytes, maxDoc());
+        }
     }
 }
 
@@ -840,6 +850,11 @@ void SegmentReader::doSetNorm(int32_t doc, const TCHAR *field, uint8_t value) {
     Norm *norm = _norms.get(field);
     if (norm == NULL)// not an indexed field
         return;
+    // A rewrite would store dense norms in a separate norms file, which openNorms() does not
+    // read for a field whose norms are in .nrs.
+    if (norm->sparse) {
+        _CLTHROWA(CL_ERR_UnsupportedOperation, "setNorm is not supported for sparse norms");
+    }
     norm->dirty = true;// mark it dirty
     normsDirty = true;
 
@@ -870,8 +885,33 @@ void SegmentReader::openNorms(Directory *cfsDir, int32_t readBufferSize) {
     //       a corresponding norm file ready to be read
     int64_t nextNormSeek = SegmentMerger::NORMS_HEADER_length;//skip header (header unused for now)
     int32_t _maxDoc = maxDoc();
+    // Walks the .nrs entries in field order. Every entry is stepped over, also for a reused
+    // norm, so that the next field starts at its own entry.
+    std::unique_ptr<IndexInput> sparseNormEntries;
+    int64_t nextSparseNormEntry = 0;
+    const std::string sparseNormFile = segment + "." + SparseNorms::EXTENSION;
     for (size_t i = 0; i < _fieldInfos->size(); i++) {
         FieldInfo *fi = _fieldInfos->fieldInfo(i);
+        if (fi->hasSparseNorms()) {
+            if (sparseNormEntries == nullptr) {
+                sparseNormEntries.reset(cfsDir->openInput(sparseNormFile.c_str(), readBufferSize));
+                nextSparseNormEntry = SparseNorms::readHeader(sparseNormEntries.get());
+            }
+            int64_t total_term_count = 0;
+            int64_t normSeek = 0;
+            SparseNorms::readEntry(sparseNormEntries.get(), nextSparseNormEntry, &total_term_count,
+                                   &normSeek, &nextSparseNormEntry);
+            if (_norms.find(fi->name) != _norms.end()) {
+                continue;
+            }
+            sum_total_term_freq[*fi->name] = total_term_count;
+            // The norm owns its own stream, as a norm outside the single .nrm stream does.
+            auto *norm = _CLNEW Norm(cfsDir->openInput(sparseNormFile.c_str(), readBufferSize),
+                                     false, fi->number, normSeek, this, segment.c_str());
+            norm->sparse = true;
+            _norms[fi->name] = norm;
+            continue;
+        }
         if (_norms.find(fi->name) != _norms.end()) {
             // in case this SegmentReader is being re-opened, we might be able to
             // reuse some norm instances and skip loading them here
@@ -913,6 +953,9 @@ void SegmentReader::openNorms(Directory *cfsDir, int32_t readBufferSize) {
 
             nextNormSeek += (_maxDoc + sizeof(int64_t));// increment also if some norms are separate
         }
+    }
+    if (sparseNormEntries != nullptr) {
+        sparseNormEntries->close();
     }
 }
 
@@ -1107,7 +1150,7 @@ SegmentReader *SegmentReader::reopenSegment(SegmentInfo *si) {
         if (clone->singleNormStream == NULL) {
             for (size_t i = 0; i < _fieldInfos->size(); i++) {
                 FieldInfo *fi = _fieldInfos->fieldInfo(i);
-                if (fi->isIndexed && !fi->omitNorms) {
+                if (fi->isIndexed && !fi->omitNorms && !fi->hasSparseNorms()) {
                     Directory *d = si->getUseCompoundFile() ? cfsReader : directory();
                     string fileName = si->getNormFileName(fi->number);
                     if (si->hasSeparateNorms(fi->number)) {
