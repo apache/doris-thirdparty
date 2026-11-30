@@ -19,6 +19,7 @@
 #include "_SkipListWriter.h"
 #include "_IndexFileNames.h"
 #include "_SegmentMerger.h"
+#include "_SparseNorms.h"
 
 #include <algorithm>
 #include <vector>
@@ -210,7 +211,7 @@ void SDocumentsWriter<T>::ThreadState::init(Document *doc, int32_t doc_id) {
             }
 
             if (_parent->norms[fi->number] == NULL)
-                _parent->norms.values[fi->number] = _CLNEW BufferedNorms();
+                _parent->norms.values[fi->number] = _CLNEW BufferedNorms(fi->hasSparseNorms());
 
             _parent->hasNorms = true;
         }
@@ -988,36 +989,83 @@ void SDocumentsWriter<T>::getPostings(ValueArray<Posting *> &postings) {
 
 
 template<typename T>
-void SDocumentsWriter<T>::writeNorms(const std::string &segmentName, int32_t totalNumDoc) {
-    IndexOutput *normsOut = directory->createOutput((segmentName + "." + IndexFileNames::NORMS_EXTENSION).c_str());
-
-    try {
-        normsOut->writeBytes(SegmentMerger::NORMS_HEADER, SegmentMerger::NORMS_HEADER_length);
-
-        const int32_t numField = fieldInfos->size();
-
-        for (int32_t fieldIdx = 0; fieldIdx < numField; fieldIdx++) {
-            FieldInfo *fi = fieldInfos->fieldInfo(fieldIdx);
-            if (fi->isIndexed && !fi->omitNorms) {
-                BufferedNorms *n = norms[fieldIdx];
-                int64_t v;
-                if (n == nullptr) {
-                    normsOut->writeLong(0);
-                    v = 0;
-                } else {
-                    normsOut->writeLong(n->total_term_count_);
-                    v = n->norms_buffer.size();
-                    normsOut->writeBytes(n->norms_buffer.data(), n->norms_buffer.size());
-                    n->reset();
-                }
-                if (v < totalNumDoc)
-                    fillBytes(normsOut, defaultNorm, (int32_t) (totalNumDoc - v));
+void SDocumentsWriter<T>::writeNorms(const std::string &segmentName, int32_t totalNumDoc,
+                                     std::vector<std::string> &flushedFiles) {
+    const int32_t numField = fieldInfos->size();
+    bool hasDenseNorms = false;
+    bool hasSparseNorms = false;
+    for (int32_t fieldIdx = 0; fieldIdx < numField; fieldIdx++) {
+        FieldInfo *fi = fieldInfos->fieldInfo(fieldIdx);
+        if (fi->isIndexed && !fi->omitNorms) {
+            if (fi->hasSparseNorms()) {
+                hasSparseNorms = true;
+            } else {
+                hasDenseNorms = true;
             }
         }
     }
-    _CLFINALLY(
-            normsOut->close();
-            _CLDELETE(normsOut);)
+
+    if (hasDenseNorms) {
+        IndexOutput *normsOut = directory->createOutput((segmentName + "." + IndexFileNames::NORMS_EXTENSION).c_str());
+
+        try {
+            normsOut->writeBytes(SegmentMerger::NORMS_HEADER, SegmentMerger::NORMS_HEADER_length);
+
+            for (int32_t fieldIdx = 0; fieldIdx < numField; fieldIdx++) {
+                FieldInfo *fi = fieldInfos->fieldInfo(fieldIdx);
+                if (fi->isIndexed && !fi->omitNorms && !fi->hasSparseNorms()) {
+                    BufferedNorms *n = norms[fieldIdx];
+                    int64_t v;
+                    if (n == nullptr) {
+                        normsOut->writeLong(0);
+                        v = 0;
+                    } else {
+                        normsOut->writeLong(n->total_term_count_);
+                        v = n->norms_buffer.size();
+                        normsOut->writeBytes(n->norms_buffer.data(), n->norms_buffer.size());
+                        n->reset();
+                    }
+                    if (v < totalNumDoc)
+                        fillBytes(normsOut, defaultNorm, (int32_t) (totalNumDoc - v));
+                }
+            }
+        }
+        _CLFINALLY(
+                normsOut->close();
+                _CLDELETE(normsOut);)
+        flushedFiles.push_back(segmentFileName(IndexFileNames::NORMS_EXTENSION));
+    }
+
+    if (hasSparseNorms) {
+        IndexOutput *normsOut = directory->createOutput((segmentName + "." + SparseNorms::EXTENSION).c_str());
+
+        try {
+            SparseNorms::writeHeader(normsOut);
+
+            for (int32_t fieldIdx = 0; fieldIdx < numField; fieldIdx++) {
+                FieldInfo *fi = fieldInfos->fieldInfo(fieldIdx);
+                if (!fi->hasSparseNorms()) {
+                    continue;
+                }
+                BufferedNorms *n = norms[fieldIdx];
+                if (n == nullptr) {
+                    roaring::Roaring noDocs;
+                    SparseNorms::writeField(normsOut, 0, noDocs, {});
+                    continue;
+                }
+                // The buffer took its mode from the same flags when the field was first seen.
+                if (!n->sparse_) {
+                    _CLTHROWA(CL_ERR_IllegalState, "sparse norms field has a dense norms buffer");
+                }
+                SparseNorms::writeField(normsOut, n->total_term_count_, n->docs_, n->norms_buffer);
+                n->reset();
+            }
+        }
+        _CLFINALLY(
+                normsOut->close();
+                _CLDELETE(normsOut);)
+        flushedFiles.push_back(segmentFileName(SparseNorms::EXTENSION));
+    }
 }
 
 template<typename T>
@@ -1113,8 +1161,7 @@ void SDocumentsWriter<T>::writeSegment(std::vector<std::string> &flushedFiles) {
     flushedFiles.push_back(segmentFileName(IndexFileNames::TERMS_INDEX_EXTENSION));
 
     if (hasNorms) {
-        writeNorms(segmentName, numDocsInRAM);
-        flushedFiles.push_back(segmentFileName(IndexFileNames::NORMS_EXTENSION));
+        writeNorms(segmentName, numDocsInRAM, flushedFiles);
     }
 
     resetPostingsData();
@@ -1251,7 +1298,7 @@ void SDocumentsWriter<T>::appendPostings(ArrayBase<typename ThreadState::FieldDa
                 int32_t maxBlockNorm = -1;
                 
                 if (enableBlockMaxWand) {
-                    const auto& nb = blockMaxNorms->norms_buffer;
+                    const auto& nb = blockMaxNorms->normsByDoc();
                     auto* bm25 = blockMaxNorms->bm25_similarity_.get();
                     float maxTFFactor = -1.0F;
                     
@@ -1489,7 +1536,7 @@ int32_t SDocumentsWriter<T>::ThreadState::FieldData::compareTo(NamedObject *o) {
 }
 
 template<typename T>
-SDocumentsWriter<T>::BufferedNorms::BufferedNorms() {
+SDocumentsWriter<T>::BufferedNorms::BufferedNorms(bool sparse) : sparse_(sparse) {
     this->upto = 0;
 }
 template<typename T>
@@ -1501,6 +1548,10 @@ template<typename T>
 void SDocumentsWriter<T>::BufferedNorms::add(int32_t norm) {
     total_term_count_ += norm;
     uint8_t b = search::Similarity::encodeNorm(norm);
+    if (sparse_) {
+        // fill() has moved upto to the document being added.
+        docs_.add(static_cast<uint32_t>(upto));
+    }
     norms_buffer.push_back(b);
     upto++;
 }
@@ -1510,6 +1561,27 @@ void SDocumentsWriter<T>::BufferedNorms::reset() {
     upto = 0;
     total_term_count_ = 0;
     norms_buffer.clear();
+    if (sparse_) {
+        docs_ = roaring::Roaring();
+        std::vector<uint8_t>().swap(norms_by_doc_);
+    }
+}
+
+template<typename T>
+const std::vector<uint8_t>& SDocumentsWriter<T>::BufferedNorms::normsByDoc() {
+    if (!sparse_) {
+        return norms_buffer;
+    }
+    // Rebuild the dense view the norms would have had, e.g. docs_ {1, 4} with norms {3, 7}
+    // and upto 5 become [d, 3, d, d, 7] where d is the default norm.
+    if (norms_by_doc_.size() != static_cast<size_t>(upto)) {
+        norms_by_doc_.assign(upto, defaultNorm);
+        size_t i = 0;
+        for (const uint32_t doc : docs_) {
+            norms_by_doc_[doc] = norms_buffer[i++];
+        }
+    }
+    return norms_by_doc_;
 }
 template<typename T>
 void SDocumentsWriter<T>::BufferedNorms::fill(int32_t docID) {
@@ -1519,7 +1591,11 @@ void SDocumentsWriter<T>::BufferedNorms::fill(int32_t docID) {
     // varying different fields, because we are not
     // storing the norms sparsely (see LUCENE-830)
     if (upto < docID) {
-        norms_buffer.insert(norms_buffer.end(), docID - upto, defaultNorm);
+        // A sparse buffer records no norm for the skipped documents: they decode to the
+        // default norm, the byte a dense buffer would have filled in.
+        if (!sparse_) {
+            norms_buffer.insert(norms_buffer.end(), docID - upto, defaultNorm);
+        }
         upto = docID;
     }
 }

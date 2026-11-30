@@ -8,6 +8,7 @@
 #define _lucene_index_FieldInfos_
 
 #include "CLucene/store/Directory.h"
+#include "CLucene/index/FieldConfig.h"
 #include "CLucene/index/IndexVersion.h"
 
 
@@ -80,6 +81,13 @@ public:
 
 	void setFlags(uint32_t flags) { flags_ = flags; }
 	uint32_t getFlags() { return flags_; }
+
+	// Whether the field's norms live in the sparse .nrs file. Requires kV3 or later, the
+	// versions that persist the flags; an earlier field could not keep the flag on reopen.
+	bool hasSparseNorms() const {
+		return isIndexed && !omitNorms && indexVersion_ >= IndexVersion::kV3 &&
+		       isFlagSet(flags_, FlagBits::SPARSE_NORMS);
+	}
 };
 
 /** Access to the Field Info file that describes document fields and whether or

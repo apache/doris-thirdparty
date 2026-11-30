@@ -90,6 +90,7 @@ SET(test_files ./tests.cpp
         ./index/TestIndexCompaction.cpp
         ./index/TestIndexCompress.cpp
         ./index/TestIndexCompressV3.cpp
+        ./index/TestSparseNorms.cpp
         ./index/TestIndexModifier.cpp
         ./index/TestIndexWriter.cpp
         ./index/TestIndexModifier.cpp
