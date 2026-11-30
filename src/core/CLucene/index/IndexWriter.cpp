@@ -1334,7 +1334,10 @@ void IndexWriter::indexCompactionImpl(std::vector<lucene::store::Directory*>& sr
                 IndexReader* reader = readers[0];
                 hasProx = reader->getFieldInfos()->hasProx();
                 indexVersion = reader->getFieldInfos()->getIndexVersion();
-                flags = reader->getFieldInfos()->getFlags();
+                // Sources may store their norms dense or sparse; the merge reads both as
+                // dense and writes dense norms, so the norms layout is not compared.
+                const uint32_t layoutFlags = static_cast<uint32_t>(FlagBits::SPARSE_NORMS);
+                flags = reader->getFieldInfos()->getFlags() & ~layoutFlags;
                 for (int32_t i = 1; i < readers.size(); i++) {
                     if (hasProx != readers[i]->getFieldInfos()->hasProx()) {
                         _CLTHROWA(CL_ERR_IllegalArgument, "src_dirs hasProx inconformity");
@@ -1342,7 +1345,7 @@ void IndexWriter::indexCompactionImpl(std::vector<lucene::store::Directory*>& sr
                     if (indexVersion != readers[i]->getFieldInfos()->getIndexVersion()) {
                         _CLTHROWA(CL_ERR_IllegalArgument, "src_dirs indexVersion inconformity");
                     }
-                    if (flags != readers[i]->getFieldInfos()->getFlags()) {
+                    if (flags != (readers[i]->getFieldInfos()->getFlags() & ~layoutFlags)) {
                         _CLTHROWA(CL_ERR_IllegalArgument, "src_dirs flags inconformity");
                     }
                 }
@@ -1669,7 +1672,9 @@ void IndexWriter::mergeFields(bool hasProx, IndexVersion indexVersion) {
         fieldInfos->add(fi->name, fi->isIndexed, fi->storeTermVector,
                         fi->storePositionWithTermVector, fi->storeOffsetWithTermVector,
                         !reader->hasNorms(fi->name), hasProx, fi->storePayloads,
-                        fi->indexVersion_, fi->flags_);
+                        fi->indexVersion_,
+                        // mergeNorms() writes dense .nrm norms, even from sparse sources.
+                        fi->flags_ & ~static_cast<uint32_t>(FlagBits::SPARSE_NORMS));
     }
 }
 

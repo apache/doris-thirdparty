@@ -381,6 +381,8 @@ class SegmentReader: public DirectoryIndexReader {
     volatile int32_t refCount;
     bool useSingleNormStream;
     bool rollbackDirty;
+    // The norms are a field entry of the .nrs file, read through `in` from normSeek.
+    bool sparse = false;
 
 
     /** Closes the underlying IndexInput for this norm.

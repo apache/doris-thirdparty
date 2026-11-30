@@ -255,7 +255,8 @@ void FieldInfos::write(IndexOutput* output) const{
  		if (fi->storeTermVector) bits |= STORE_TERMVECTOR;
  		if (fi->storePositionWithTermVector) bits |= STORE_POSITIONS_WITH_TERMVECTOR;
  		if (fi->storeOffsetWithTermVector) bits |= STORE_OFFSET_WITH_TERMVECTOR;
- 		if (fi->omitNorms) bits |= OMIT_NORMS;
+ 		// Sparse norms are persisted as omitted, see FlagBits::SPARSE_NORMS.
+ 		if (fi->omitNorms || fi->hasSparseNorms()) bits |= OMIT_NORMS;
 		if (fi->storePayloads) bits |= STORE_PAYLOADS;
 		if (fi->hasProx) bits |= TERM_FREQ_AND_POSITIONS;
 
@@ -270,7 +271,13 @@ void FieldInfos::write(IndexOutput* output) const{
 			output->writeVInt(static_cast<int32_t>(fi->getIndexVersion()));
 		}
 		if (fi->getIndexVersion() >= IndexVersion::kV3) {
-			output->writeVInt(fi->getFlags());
+			// Keep SPARSE_NORMS only for a field that writes .nrs: read() takes the flag as
+			// proof that the norms exist, so a field without norms must not carry it.
+			uint32_t flags = fi->getFlags();
+			if (!fi->hasSparseNorms()) {
+				flags &= ~static_cast<uint32_t>(FlagBits::SPARSE_NORMS);
+			}
+			output->writeVInt(flags);
 		}
 	}
 }
@@ -298,6 +305,10 @@ void FieldInfos::read(IndexInput* input) {
 				fi->setIndexVersion(indexVersion);
 				if (indexVersion >= IndexVersion::kV3) {
 					fi->setFlags(input->readVInt());
+					// The norms exist, in .nrs; OMIT_NORMS only hides them from older readers.
+					if (fi->isIndexed && isFlagSet(fi->getFlags(), FlagBits::SPARSE_NORMS)) {
+						fi->omitNorms = false;
+					}
 				}
 			} 
    		_CLDELETE_CARRAY(name);
