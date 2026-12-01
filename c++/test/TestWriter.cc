@@ -617,11 +617,14 @@ namespace orc {
 // a parameter to the getTimezoneByName function. Secondly, the
 // function of setting timezone in Windows is different from Linux.
 #ifndef _MSC_VER
+  // `writerOffset` and `readerOffset` are the UTC offsets in seconds of the two zones at `tsStr`,
+  // as the tz database gives them; converting with them through timegm() and gmtime_r() leaves the
+  // process environment alone. setenv("TZ") is not safe while another thread reads the
+  // environment, and the processes that run these tests can have such threads (in doris_be_test,
+  // brpc's bvar sampler runs commands through posix_spawn() on macOS).
   void testWriteTimestampWithTimezone(FileVersion fileVersion, const char* writerTimezone,
-                                      const char* readerTimezone, const std::string& tsStr,
-                                      int isDst = 0) {
-    char* tzBk = getenv("TZ");  // backup TZ env
-
+                                      int64_t writerOffset, const char* readerTimezone,
+                                      int64_t readerOffset, const std::string& tsStr) {
     MemoryOutputStream memStream(DEFAULT_MEM_STREAM_SIZE);
     MemoryPool* pool = getDefaultPool();
     std::unique_ptr<Type> type(Type::buildTypeFromString("struct<col1:timestamp>"));
@@ -638,14 +641,10 @@ namespace orc {
     auto& tsBatch = dynamic_cast<TimestampVectorBatch&>(*structBatch.fields[0]);
 
     // write timestamp in the writer timezone
-    setenv("TZ", writerTimezone, 1);
-    tzset();
     struct tm tm;
     memset(&tm, 0, sizeof(struct tm));
     strptime(tsStr.c_str(), "%Y-%m-%d %H:%M:%S", &tm);
-    // mktime() does depend on external hint for daylight saving time
-    tm.tm_isdst = isDst;
-    tsBatch.data[0] = mktime(&tm);
+    tsBatch.data[0] = timegm(&tm) - writerOffset;
     tsBatch.nanoseconds[0] = 0;
     structBatch.numElements = rowCount;
     tsBatch.numElements = rowCount;
@@ -659,60 +658,53 @@ namespace orc {
     EXPECT_EQ(true, rowReader->next(*batch));
 
     // verify we get same wall clock in reader timezone
-    setenv("TZ", readerTimezone, 1);
-    tzset();
     memset(&tm, 0, sizeof(struct tm));
-    time_t ttime = tsBatch.data[0];
-    localtime_r(&ttime, &tm);
+    time_t ttime = tsBatch.data[0] + readerOffset;
+    gmtime_r(&ttime, &tm);
     char buf[20];
     strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm);
     EXPECT_TRUE(strncmp(buf, tsStr.c_str(), tsStr.size()) == 0);
-
-    // restore TZ env
-    if (tzBk) {
-      setenv("TZ", tzBk, 1);
-      tzset();
-    } else {
-      unsetenv("TZ");
-      tzset();
-    }
   }
 
   TEST_P(WriterTest, writeTimestampWithTimezone) {
-    const int IS_DST = 1, NOT_DST = 0;
-    testWriteTimestampWithTimezone(fileVersion, "GMT", "GMT", "2001-11-12 18:31:01");
+    // UTC offsets: GMT, Asia/Shanghai, and America/Los_Angeles in standard and daylight time.
+    const int64_t GMT = 0, CST = 8 * 3600, PST = -8 * 3600, PDT = -7 * 3600;
+    testWriteTimestampWithTimezone(fileVersion, "GMT", GMT, "GMT", GMT, "2001-11-12 18:31:01");
     // behavior for Apache Orc (writer & reader timezone can change)
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "America/Los_Angeles",
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PST, "America/Los_Angeles",
+                                   PST, "2001-11-12 18:31:01");
+    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", CST, "Asia/Shanghai", CST,
                                    "2001-11-12 18:31:01");
-    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", "Asia/Shanghai",
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PST, "Asia/Shanghai", CST,
                                    "2001-11-12 18:31:01");
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
+    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", CST, "America/Los_Angeles", PST,
                                    "2001-11-12 18:31:01");
-    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", "America/Los_Angeles",
+    testWriteTimestampWithTimezone(fileVersion, "GMT", GMT, "Asia/Shanghai", CST,
                                    "2001-11-12 18:31:01");
-    testWriteTimestampWithTimezone(fileVersion, "GMT", "Asia/Shanghai", "2001-11-12 18:31:01");
-    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", "GMT", "2001-11-12 18:31:01");
-    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", "America/Los_Angeles",
+    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", CST, "GMT", GMT,
+                                   "2001-11-12 18:31:01");
+    testWriteTimestampWithTimezone(fileVersion, "Asia/Shanghai", CST, "America/Los_Angeles", PST,
                                    "2018-01-01 23:59:59");
     // daylight saving started at 2012-03-11 02:00:00 in Los Angeles
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2012-03-11 01:59:59", NOT_DST);
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2012-03-11 03:00:00", IS_DST);
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2012-03-11 03:00:01", IS_DST);
-    // daylight saving ended at 2012-11-04 02:00:00 in Los Angeles
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2012-11-04 01:59:59", IS_DST);
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2012-11-04 02:00:00", NOT_DST);
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2012-11-04 02:00:01", NOT_DST);
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PST, "Asia/Shanghai", CST,
+                                   "2012-03-11 01:59:59");
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PDT, "Asia/Shanghai", CST,
+                                   "2012-03-11 03:00:00");
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PDT, "Asia/Shanghai", CST,
+                                   "2012-03-11 03:00:01");
+    // daylight saving ended at 2012-11-04 02:00:00 in Los Angeles: 01:59:59 happened twice, this
+    // is the first one, still in daylight time
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PDT, "Asia/Shanghai", CST,
+                                   "2012-11-04 01:59:59");
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PST, "Asia/Shanghai", CST,
+                                   "2012-11-04 02:00:00");
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PST, "Asia/Shanghai", CST,
+                                   "2012-11-04 02:00:01");
     // other daylight saving time
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "Asia/Shanghai",
-                                   "2014-06-06 12:34:56", IS_DST);
-    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", "America/Los_Angeles",
-                                   "2014-06-06 12:34:56", IS_DST);
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PDT, "Asia/Shanghai", CST,
+                                   "2014-06-06 12:34:56");
+    testWriteTimestampWithTimezone(fileVersion, "America/Los_Angeles", PDT, "America/Los_Angeles",
+                                   PDT, "2014-06-06 12:34:56");
   }
 #endif
 
