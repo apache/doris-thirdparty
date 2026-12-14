@@ -448,6 +448,40 @@ namespace orc {
     std::map<char*, uint64_t> sizes;
   };
 
+  TEST(Compression, zlib_compression_workspace_uses_memory_pool) {
+    MemoryOutputStream output(1024);
+    CountingMemoryPool pool;
+    auto stream = createCompressor(CompressionKind_ZLIB, &output, CompressionStrategy_SPEED, 1024,
+                                   1024, pool, nullptr);
+    // The stream buffers are small here, so large tracked allocations must come from zlib.
+    EXPECT_GT(pool.current, 128 * 1024);
+    stream.reset();
+    EXPECT_EQ(pool.current, 0);
+  }
+
+  TEST(Compression, zlib_releases_workspace_when_initialization_throws) {
+    class AllocationFailure {};
+    class FailingPool final : public CountingMemoryPool {
+     public:
+      char* malloc(uint64_t size) override {
+        if (size >= 32 * 1024 && ++largeAllocations == 2) {
+          throw AllocationFailure{};
+        }
+        return CountingMemoryPool::malloc(size);
+      }
+
+     private:
+      unsigned int largeAllocations = 0;
+    };
+
+    MemoryOutputStream output(1024);
+    FailingPool pool;
+    EXPECT_THROW(createCompressor(CompressionKind_ZLIB, &output, CompressionStrategy_SPEED, 1024,
+                                  1024, pool, nullptr),
+                 AllocationFailure);
+    EXPECT_EQ(pool.current, 0);
+  }
+
   // Block codecs copy a chunk into a scratch buffer only when it spans input buffers, so a
   // stream whose chunks are contiguous must not allocate a second block.
   TEST(Compression, block_decompression_input_buffer_is_lazy) {
