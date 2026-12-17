@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
 
     steps:
-      - uses: actions/checkout@v2.0.0
+      - uses: actions/checkout@722adc63f1aa60a57ec37892e133b1d319cae598 # v2.0.0
 
       - name: Install Dependencies
         run:
@@ -36,7 +36,7 @@ jobs:
         env:
           ABI_CHECK_ROOT: /tmp/le-abi-root
 
-      - uses: actions/upload-artifact@v1
+      - uses: actions/upload-artifact@3446296876d12d4e3a0f3145a3c87e67bf0a16b5 # v1.0.0
         with:
           name: build
           path: /tmp/le-abi-root/work/abi-check
