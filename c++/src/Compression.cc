@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 
@@ -248,13 +249,19 @@ namespace orc {
    private:
     void init();
     void end();
-    z_stream strm;
+    struct AllocationContext {
+      MemoryPool& pool;
+      std::exception_ptr failure;
+    };
+    AllocationContext allocationContext;
+    z_stream strm{};
   };
 
   ZlibCompressionStream::ZlibCompressionStream(OutputStream* outStream, int compressionLevel,
                                                uint64_t capacity, uint64_t blockSize,
                                                MemoryPool& pool, WriterMetrics* metrics)
-      : CompressionStream(outStream, compressionLevel, capacity, blockSize, pool, metrics) {
+      : CompressionStream(outStream, compressionLevel, capacity, blockSize, pool, metrics),
+        allocationContext{pool, nullptr} {
     init();
   }
 
@@ -302,12 +309,28 @@ namespace orc {
 #endif
 
   void ZlibCompressionStream::init() {
-    strm.zalloc = nullptr;
-    strm.zfree = nullptr;
-    strm.opaque = nullptr;
-    strm.next_in = nullptr;
+    strm.opaque = &allocationContext;
+    strm.zalloc = [](voidpf opaque, uInt items, uInt size) noexcept -> voidpf {
+      auto& context = *static_cast<AllocationContext*>(opaque);
+      if (context.failure) {
+        return nullptr;
+      }
+      try {
+        return context.pool.malloc(static_cast<uint64_t>(items) * size);
+      } catch (...) {
+        // Let zlib free partially initialized working buffers before propagating the pool error.
+        context.failure = std::current_exception();
+        return nullptr;
+      }
+    };
+    strm.zfree = [](voidpf opaque, voidpf address) noexcept {
+      static_cast<AllocationContext*>(opaque)->pool.free(static_cast<char*>(address));
+    };
 
     if (deflateInit2(&strm, level, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+      if (allocationContext.failure) {
+        std::rethrow_exception(allocationContext.failure);
+      }
       throw std::runtime_error("Error while calling deflateInit2() for zlib.");
     }
   }
