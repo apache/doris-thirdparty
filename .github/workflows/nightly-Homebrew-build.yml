@@ -48,7 +48,7 @@ jobs:
           sleep ${delay}
         if: github.event_name == 'schedule'
 
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
         # This isn't even needed, technically. Homebrew will get `develop` via git
 
       - name: Update Homebrew
@@ -69,7 +69,7 @@ jobs:
           mv *.bottle.tar.gz bottles
 
       - name: Upload bottle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: openblas--HEAD.catalina.bottle.tar.gz
           path: bottles
