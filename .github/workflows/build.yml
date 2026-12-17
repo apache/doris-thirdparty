@@ -60,7 +60,7 @@ jobs:
       attempt: ${{ steps.check_diff.outputs.attempt }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: 'apache/doris'
           fetch-depth: 0
@@ -370,7 +370,7 @@ jobs:
           platforms: linux/amd64
 
       - name: Upload Docker Image (normal)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: docker-image-amd64
           path: ${{ runner.temp }}/docker-image-amd64.tar
@@ -394,7 +394,7 @@ jobs:
           platforms: linux/amd64
 
       - name: Upload Docker Image (no-avx2)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: docker-image-amd64-no-avx2
           path: ${{ runner.temp }}/docker-image-amd64-no-avx2.tar
