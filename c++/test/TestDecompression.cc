@@ -357,6 +357,19 @@ namespace orc {
     ASSERT_TRUE(!result->Next(&ptr, &length));
   }
 
+  TEST_F(TestDecompression, testLzoLiteralExceedsInput) {
+    // This literal fits the output but extends 48 bytes past the compressed input.
+    unsigned char buffer[253] = {0xf4, 0x01, 0x00, 0x00, 0x00, 0x16};
+    memset(buffer + 6, 'A', 247);
+    std::unique_ptr<SeekableInputStream> result = createDecompressor(
+        CompressionKind_LZO,
+        std::make_unique<SeekableArrayInputStream>(buffer, ARRAY_SIZE(buffer)), 128 * 1024,
+        *getDefaultPool(), getDefaultReaderMetrics());
+    const void* ptr;
+    int length;
+    EXPECT_THROW(result->Next(&ptr, &length), ParseError);
+  }
+
   TEST_F(TestDecompression, testLzoLong) {
     // set up a framed lzo buffer with 100,000 'a'
     unsigned char buffer[482];
