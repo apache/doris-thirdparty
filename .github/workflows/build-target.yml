@@ -87,7 +87,7 @@ jobs:
           echo "CCACHE_DIR=${ccache_dir}" >>"${GITHUB_ENV}"
 
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.CCACHE_DIR }}
           # A key that is fresh every run, so a build always saves a new entry, plus a
@@ -99,7 +99,8 @@ jobs:
       - name: Checkout easimon/maximize-build-space
         if: ${{ inputs.target == 'Linux' }}
         run: |
-          git clone -b v7 https://github.com/easimon/maximize-build-space
+          git clone https://github.com/easimon/maximize-build-space
+          git -C maximize-build-space checkout 67afc2d7662c9d296547435e7605cc57a1df46f3 # v7
 
       #- name: Maximize build space
       #  if: ${{ inputs.target == 'Linux' }}
@@ -114,7 +115,7 @@ jobs:
       #      remove-docker-images: 'true'
 
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: 'apache/doris'
 
@@ -237,7 +238,7 @@ jobs:
       # the retry should not have to compile again.
       - name: Save ccache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ inputs.target }}-${{ github.run_id }}
