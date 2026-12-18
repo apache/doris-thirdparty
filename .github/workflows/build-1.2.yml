@@ -34,7 +34,7 @@ jobs:
       should_release: ${{ steps.check_diff.outputs.should_release }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
         with:
           repository: 'apache/doris'
           ref: 'branch-1.2-lts'
@@ -157,7 +157,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
         with:
           repository: 'apache/doris'
           ref: 'branch-1.2-lts'
