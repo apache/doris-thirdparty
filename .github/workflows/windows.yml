@@ -29,17 +29,17 @@ jobs:
         EVENT_MATRIX: [NONE]
 
     steps:
-      - uses: actions/checkout@v2.0.0
+      - uses: actions/checkout@722adc63f1aa60a57ec37892e133b1d319cae598 # v2.0.0
 
       - name: Cache Depends
         id: cache-depends
-        uses: actions/cache@v1.0.3
+        uses: actions/cache@cffae9552bb9f84b9812c1ee9ea2e3c0a70a797e # v1.0.3
         with:
           path: C:\vcpkg\installed
           key: ${{ matrix.os }}-vcpkg
 
       - name: Cache Build
-        uses: actions/cache@v1.0.3
+        uses: actions/cache@cffae9552bb9f84b9812c1ee9ea2e3c0a70a797e # v1.0.3
         with:
           path: build
           key: ${{ matrix.os }}-${{ matrix.EVENT_MATRIX }}-v3
@@ -110,7 +110,7 @@ jobs:
             $host.SetShouldExit($LastExitCode)
           }
 
-      - uses: actions/upload-artifact@v1
+      - uses: actions/upload-artifact@3446296876d12d4e3a0f3145a3c87e67bf0a16b5 # v1.0.0
         if: failure()
         with:
           name: ${{ matrix.os }}-${{ matrix.EVENT_MATRIX }}-build
@@ -135,17 +135,17 @@ jobs:
           - TEST_EXPORT_STATIC
 
     steps:
-      - uses: actions/checkout@v2.0.0
+      - uses: actions/checkout@722adc63f1aa60a57ec37892e133b1d319cae598 # v2.0.0
 
       - name: Cache Depends
         id: cache-depends
-        uses: actions/cache@v1.1.0
+        uses: actions/cache@a505c2e7a6652a1d5727baf1c2dc5a5b2d1ecc60 # v1.1.0
         with:
           path: C:\vcpkg\installed
           key: ${{ matrix.os }}-vcpkg
 
       - name: Cache Build
-        uses: actions/cache@v1.1.0
+        uses: actions/cache@a505c2e7a6652a1d5727baf1c2dc5a5b2d1ecc60 # v1.1.0
         with:
           path: build
           key: ${{ matrix.os }}-${{ matrix.EVENT_MATRIX }}-v3
@@ -249,7 +249,7 @@ jobs:
             $host.SetShouldExit($LastExitCode)
           }
 
-      - uses: actions/upload-artifact@v1
+      - uses: actions/upload-artifact@3446296876d12d4e3a0f3145a3c87e67bf0a16b5 # v1.0.0
         if: failure()
         with:
           name: ${{ matrix.os }}-${{ matrix.EVENT_MATRIX }}-build

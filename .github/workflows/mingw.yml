@@ -33,22 +33,22 @@ jobs:
           - disable-malloc-replacement
 
     steps:
-      - uses: actions/checkout@v2.0.0
+      - uses: actions/checkout@722adc63f1aa60a57ec37892e133b1d319cae598 # v2.0.0
 
       - name: Cache MinGW
         id: cache-mingw
-        uses: actions/cache@v1.1.2
+        uses: actions/cache@70655ec8323daeeaa7ef06d7c56e1b9191396cbe # v1.1.2
         with:
           path: D:\a\_temp\msys
           key: windows-mingw
 
       - name: Cache Build
-        uses: actions/cache@v1.1.2
+        uses: actions/cache@70655ec8323daeeaa7ef06d7c56e1b9191396cbe # v1.1.2
         with:
           path: build
           key: mingw-autotools-${{ matrix.EVENT_MATRIX }}-v2
 
-      - uses: numworks/setup-msys2@v1
+      - uses: numworks/setup-msys2@7d20c89b49f93a596b3431c9ad2c2272f327a8ab # v1
         if: steps.cache-mingw.outputs.cache-hit != 'true'
         with:
           msystem: MINGW64
@@ -82,7 +82,7 @@ jobs:
           make verify -j $EVENT_TESTS_PARALLEL 2>&1 '
           D:\a\_temp\msys\msys64\usr\bin\bash.exe -c $script
 
-      - uses: actions/upload-artifact@v1
+      - uses: actions/upload-artifact@3446296876d12d4e3a0f3145a3c87e67bf0a16b5 # v1.0.0
         if: failure()
         with:
           name: mingw-${{ matrix.EVENT_MATRIX }}-build
@@ -102,22 +102,22 @@ jobs:
           - DISABLE_MM_REPLACEMENT
 
     steps:
-      - uses: actions/checkout@v2.0.0
+      - uses: actions/checkout@722adc63f1aa60a57ec37892e133b1d319cae598 # v2.0.0
 
       - name: Cache MinGW
         id: cache-mingw-cmake
-        uses: actions/cache@v1.1.2
+        uses: actions/cache@70655ec8323daeeaa7ef06d7c56e1b9191396cbe # v1.1.2
         with:
           path: D:\a\_temp\msys
           key: windows-mingw-cmake
 
       - name: Cache Build
-        uses: actions/cache@v1.1.2
+        uses: actions/cache@70655ec8323daeeaa7ef06d7c56e1b9191396cbe # v1.1.2
         with:
           path: build
           key: mingw-cmake-${{ matrix.EVENT_MATRIX }}-v2
 
-      - uses: numworks/setup-msys2@v1
+      - uses: numworks/setup-msys2@7d20c89b49f93a596b3431c9ad2c2272f327a8ab # v1
         if: steps.cache-mingw-cmake.outputs.cache-hit != 'true'
         with:
           msystem: MINGW64
@@ -163,7 +163,7 @@ jobs:
           cmake --build .
           ctest -V
 
-      - uses: actions/upload-artifact@v1
+      - uses: actions/upload-artifact@3446296876d12d4e3a0f3145a3c87e67bf0a16b5 # v1.0.0
         if: failure()
         with:
           name: mingw-${{ matrix.EVENT_MATRIX }}-build
