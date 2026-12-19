@@ -44,6 +44,7 @@ jobs:
     # never looked at.
     runs-on: ubuntu-latest
     env:
+      RETRY_FULL_BUILD: ${{ vars.THIRDPARTY_RETRY_FULL_BUILD || 'false' }}
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     permissions:
@@ -101,10 +102,11 @@ jobs:
               echo -e "Detect changes:\n${content}"
               should_release=true
             fi
-          elif [[ "${last_status}" == 'FAILURE' ]] && [[ "${last_attempt}" -lt "${max_attempts}" ]]; then
-            # Downloads from third party mirrors fail often enough that a single
-            # red run should not park the branch until the next thirdparty/
-            # commit lands. Retry a bounded number of times, never forever.
+          elif [[ "${RETRY_FULL_BUILD}" == 'true' ]] &&
+              [[ "${last_status}" == 'FAILURE' ]] &&
+              [[ "${last_attempt}" -lt "${max_attempts}" ]]; then
+            # Prefer re-running failed jobs. Opt in to bounded full rebuilds
+            # only when a transient failure warrants rebuilding every target.
             attempt=$((last_attempt + 1))
             echo "Previous build failed, retrying (attempt ${attempt}/${max_attempts})."
             should_release=true
