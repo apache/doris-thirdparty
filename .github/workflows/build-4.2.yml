@@ -25,11 +25,9 @@ on:
         required: false
         default: "true"
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '23 20 * * *'
 
-# A full third party build runs for hours while the schedule fires every 30
-# minutes. Without a concurrency group the runs stack up and race each other on
-# the same release tag.
+# Serialize scheduled and manual builds that update the same release tag.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
