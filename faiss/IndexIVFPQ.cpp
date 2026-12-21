@@ -1189,7 +1189,6 @@ template <MetricType METRIC_TYPE, class C, class PQDecoder, bool use_sel>
 struct IVFPQScanner : IVFPQScannerT<idx_t, METRIC_TYPE, PQDecoder>,
                       InvertedListScanner {
     int precompute_mode;
-    const IDSelector* sel;
 
     IVFPQScanner(
             const IndexIVFPQ& ivfpq,
@@ -1197,9 +1196,8 @@ struct IVFPQScanner : IVFPQScannerT<idx_t, METRIC_TYPE, PQDecoder>,
             int precompute_mode,
             const IDSelector* sel)
             : IVFPQScannerT<idx_t, METRIC_TYPE, PQDecoder>(ivfpq, nullptr),
-              precompute_mode(precompute_mode),
-              sel(sel) {
-        this->store_pairs = store_pairs;
+              InvertedListScanner(store_pairs, sel),
+              precompute_mode(precompute_mode) {
         this->keep_max = is_similarity_metric(METRIC_TYPE);
     }
 
