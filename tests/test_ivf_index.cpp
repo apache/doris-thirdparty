@@ -18,6 +18,7 @@
 
 #include <faiss/IndexFlat.h>
 #include <faiss/IndexIVFFlat.h>
+#include <faiss/IndexIVFPQ.h>
 #include <faiss/IndexScalarQuantizer.h>
 #include <faiss/impl/AuxIndexStructures.h>
 #include <faiss/impl/ClusteringHelpers.h>
@@ -148,6 +149,34 @@ class TestInvertedLists : public faiss::InvertedLists {
     }
 };
 } // namespace
+
+TEST(IVF, pq_iterator_selector) {
+    faiss::IndexFlatL2 quantizer(2);
+    faiss::IndexIVFPQ index(&quantizer, 2, 1, 1, 1);
+    const float vectors[] = {0, 0, 1, 0};
+    index.train(2, vectors);
+    index.add(2, vectors);
+    index.invlists->use_iterator = true;
+
+    // Exclude the nearest row. Both vectors are inside the search radius.
+    for (bool assume_sorted : {false, true}) {
+        SCOPED_TRACE(assume_sorted);
+        faiss::IDSelectorRange selector(1, 2, assume_sorted);
+        faiss::SearchParametersIVF params;
+        params.sel = &selector;
+
+        float distances[2];
+        faiss::idx_t labels[2];
+        index.search(1, vectors, 2, distances, labels, &params);
+        EXPECT_EQ(labels[0], 1);
+        EXPECT_EQ(labels[1], -1);
+
+        faiss::RangeSearchResult result(1);
+        index.range_search(1, vectors, 2.0f, &result, &params);
+        ASSERT_EQ(result.lims[1], 1);
+        EXPECT_EQ(result.labels[0], 1);
+    }
+}
 
 TEST(IVF, list_context) {
     // the context object must reach InvertedLists::add_entry and get_iterator
