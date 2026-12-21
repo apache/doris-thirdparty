@@ -496,7 +496,6 @@ struct IVFPQScanner : IVFPQScannerT<idx_t, METRIC_TYPE, PQCodeDist>,
                       InvertedListScanner {
     using InvertedListScanner::scan_codes;
     int precompute_mode;
-    const IDSelector* sel;
 
     IVFPQScanner(
             const IndexIVFPQ& ivfpq_in,
@@ -504,9 +503,8 @@ struct IVFPQScanner : IVFPQScannerT<idx_t, METRIC_TYPE, PQCodeDist>,
             int precompute_mode_in,
             const IDSelector* sel_in)
             : IVFPQScannerT<idx_t, METRIC_TYPE, PQCodeDist>(ivfpq_in, nullptr),
-              precompute_mode(precompute_mode_in),
-              sel(sel_in) {
-        this->store_pairs = store_pairs_in;
+              InvertedListScanner(store_pairs_in, sel_in),
+              precompute_mode(precompute_mode_in) {
         this->keep_max = is_similarity_metric(METRIC_TYPE);
         this->code_size = this->pq.code_size;
     }
