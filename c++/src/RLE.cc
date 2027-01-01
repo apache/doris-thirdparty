@@ -78,7 +78,7 @@ namespace orc {
   }
 
   void RleEncoder::writeVslong(int64_t val) {
-    writeVulong(zigZag(val));
+    writeVulong((static_cast<uint64_t>(val) << 1) ^ (val >> 63));
   }
 
   void RleEncoder::writeVulong(int64_t val) {
