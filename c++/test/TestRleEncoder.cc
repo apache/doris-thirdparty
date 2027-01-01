@@ -16,7 +16,11 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <limits>
+#include <vector>
 
 #include "MemoryOutputStream.hh"
 #include "RLEv1.hh"
@@ -248,6 +252,29 @@ namespace orc {
 
     // Decode and verify.
     decodeAndVerify(RleVersion_2, memStream, data, numValues, nullptr, isSigned);
+  }
+
+  TEST_P(RleTest, RleV2_extreme_signed_deltas) {
+    constexpr int64_t min = std::numeric_limits<int64_t>::min();
+    constexpr int64_t max = std::numeric_limits<int64_t>::max();
+    // A full run is encoded by add(), whereas a short tail waits for flush().
+    for (size_t count : {512, 5}) {
+      SCOPED_TRACE(count);
+      for (const auto& prefix : {std::array<int64_t, 5>{-1, 0, min, -2, -3},
+                                 std::array<int64_t, 5>{min, max, 0, max, min},
+                                 std::array<int64_t, 5>{min, min + 1, min + 2, min + 3, min + 4}}) {
+        std::vector<int64_t> data(count);
+        std::copy(prefix.begin(), prefix.end(), data.begin());
+        for (size_t i = prefix.size(); i < count; ++i) {
+          data[i] = -static_cast<int64_t>(i);
+        }
+        MemoryOutputStream memStream(DEFAULT_MEM_STREAM_SIZE);
+        auto encoder = getEncoder(RleVersion_2, memStream, true);
+        encoder->add(data.data(), count, nullptr);
+        encoder->flush();
+        decodeAndVerify(RleVersion_2, memStream, data.data(), count, nullptr, true);
+      }
+    }
   }
 
   TEST_P(RleTest, RleV2_delta_example) {

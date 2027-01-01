@@ -69,10 +69,6 @@ namespace orc {
     return getClosestFixedBits(count);
   }
 
-  inline bool isSafeSubtract(int64_t left, int64_t right) {
-    return ((left ^ right) >= 0) || ((left ^ (left - right)) >= 0);
-  }
-
   inline uint32_t RleEncoderV2::getOpCode(EncodingType encoding) {
     return static_cast<uint32_t>(encoding << 6);
   }

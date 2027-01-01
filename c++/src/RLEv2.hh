@@ -112,7 +112,6 @@ namespace orc {
     const bool alignedBitPacking;
     uint32_t fixedRunLength;
     uint32_t variableRunLength;
-    int64_t prevDelta;
     int32_t histgram[HIST_LEN];
 
     // The four list below should actually belong to EncodingOption since it only holds temporal
