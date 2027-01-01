@@ -22,6 +22,9 @@
 #include "RLEV2Util.hh"
 #include "RLEv2.hh"
 
+#include <algorithm>
+#include <limits>
+
 #define MAX_SHORT_REPEAT_LENGTH 10
 
 namespace orc {
@@ -63,9 +66,7 @@ namespace orc {
 
   RleEncoderV2::RleEncoderV2(std::unique_ptr<BufferedOutputStream> outStream, bool hasSigned,
                              bool alignBitPacking)
-      : RleEncoder(std::move(outStream), hasSigned),
-        alignedBitPacking(alignBitPacking),
-        prevDelta(0) {
+      : RleEncoder(std::move(outStream), hasSigned), alignedBitPacking(alignBitPacking) {
     literals = new int64_t[MAX_LITERAL_SIZE];
     gapVsPatchList = new int64_t[MAX_LITERAL_SIZE];
     zigzagLiterals = hasSigned ? new int64_t[MAX_LITERAL_SIZE] : nullptr;
@@ -80,7 +81,6 @@ namespace orc {
     }
 
     if (numLiterals == 1) {
-      prevDelta = val - literals[0];
       literals[numLiterals++] = val;
 
       if (val == literals[0]) {
@@ -93,9 +93,9 @@ namespace orc {
       return;
     }
 
-    int64_t currentDelta = val - literals[numLiterals - 1];
     EncodingOption option = {};
-    if (prevDelta == 0 && currentDelta == 0) {
+    // Detect repeats by equality. Subtracting arbitrary adjacent values can overflow.
+    if (val == literals[numLiterals - 1] && val == literals[numLiterals - 2]) {
       // case 1: fixed delta run
       literals[numLiterals++] = val;
 
@@ -158,7 +158,6 @@ namespace orc {
     if (numLiterals == 0) {
       initializeLiterals(val);
     } else {
-      prevDelta = val - literals[numLiterals - 1];
       literals[numLiterals++] = val;
       variableRunLength++;
 
@@ -313,8 +312,18 @@ namespace orc {
     bool isDecreasing = true;
     option.isFixedDelta = true;
 
-    option.min = literals[0];
-    int64_t max = literals[0];
+    const auto bounds = std::minmax_element(literals, literals + numLiterals);
+    option.min = *bounds.first;
+    const int64_t max = *bounds.second;
+    // The unsigned span bounds every delta and its magnitude. Check it before any
+    // signed subtraction, since even a representable INT64_MIN has no signed abs.
+    if (static_cast<uint64_t>(max) - static_cast<uint64_t>(option.min) >
+        static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+      prepareForDirectOrPatchedBase(option);
+      option.encoding = DIRECT;
+      return;
+    }
+
     int64_t initialDelta = literals[1] - literals[0];
     int64_t currDelta = 0;
     int64_t deltaMax = 0;
@@ -324,8 +333,6 @@ namespace orc {
       const int64_t l1 = literals[i];
       const int64_t l0 = literals[i - 1];
       currDelta = l1 - l0;
-      option.min = std::min(option.min, l1);
-      max = std::max(max, l1);
 
       isIncreasing &= (l0 <= l1);
       isDecreasing &= (l0 >= l1);
@@ -336,18 +343,6 @@ namespace orc {
         deltaMax = std::max(deltaMax, adjDeltas[i - 1]);
       }
     }
-
-    // it's faster to exit under delta overflow condition without checking for
-    // PATCHED_BASE condition as encoding using DIRECT is faster and has less
-    // overhead than PATCHED_BASE
-    if (!isSafeSubtract(max, option.min)) {
-      prepareForDirectOrPatchedBase(option);
-      option.encoding = DIRECT;
-      return;
-    }
-
-    // invariant - subtracting any number from any other in the literals after
-    // option point won't overflow
 
     // if min is equal to max then the delta is 0, option condition happens for
     // fixed values run >10 which cannot be encoded with SHORT_REPEAT
@@ -403,7 +398,8 @@ namespace orc {
 
     // if the difference between 90th percentile and 100th percentile fixed
     // bits is > 1 then we need patch the values
-    if (diffBitsLH > 1) {
+    // PATCHED_BASE stores the base as sign and magnitude in at most eight bytes.
+    if (diffBitsLH > 1 && option.min != std::numeric_limits<int64_t>::min()) {
       // patching is done only on base reduced values.
       // remove base from literals
       for (size_t i = 0; i < numLiterals; i++) {
@@ -488,7 +484,6 @@ namespace orc {
       }
 
       numLiterals = 0;
-      prevDelta = 0;
     }
   }
 
